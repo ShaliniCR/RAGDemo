@@ -1,0 +1,8 @@
+{
+  "_about": "Minimum cosine similarity, by what is searched with (row) and what is found (column). Measured with scripts/calibrate.py.",
+  "question": { "text": 0.665, "image": 0.605, "audio": 0.56, "video": 0.605 },
+  "document": { "text": 0.72, "image": 0.56, "audio": 0.65, "video": 0.56 },
+  "visual": { "text": 0.56, "image": 0.77, "audio": 0.35, "video": 0.74 },
+  "audio": { "text": 0.65, "image": 0.35, "audio": 0.70, "video": 0.36 },
+  "maxGapToBest": { "text": 0.08, "image": 0.12, "audio": 0.10, "video": 0.12 }
+}
