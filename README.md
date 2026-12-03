@@ -2,7 +2,8 @@
 
 Upload text, PDF, images, audio and video, then search them by chatting or by attaching a file.
 
-- **Live app:** _add the deployed URL here_
+- **Live app:** https://multimodal-rag-1syt.onrender.com
+- **Repo:** https://github.com/ShaliniCR/RAGDemo
 
 The free server sleeps when idle. The first request can take up to a minute, and the page says "Waking up the server" meanwhile.
 
@@ -134,6 +135,8 @@ No test uses a key or the network. They cover:
 | With the reranker: "kittens", "puppy" | more cat and dog photos found than with the cutoff alone |
 | With the reranker: "hello", "tell me a joke", "show me elephants" | nothing, although up to 12 weak candidates were found |
 | Attach a pizza photo (no food indexed) | nothing |
+
+**Tested on the deployed app** (Render): health check, the page, "Show me cats", "puppy", the refund and Sun questions, an attached dog photo, and a new upload that was searchable within seconds. "hello", "tell me a joke", football and an attached pizza photo (before pizza was uploaded) returned nothing. A duplicate, a 70-second audio file and a renamed file were rejected.
 
 ## Limitations
 
