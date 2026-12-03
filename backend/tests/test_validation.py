@@ -1,4 +1,8 @@
+import io
+
+import av
 import pytest
+from PIL import Image
 from conftest import image, mp3, mp4, pdf, wav
 
 from app.errors import AppError
@@ -114,3 +118,27 @@ def test_unsafe_names_are_cleaned():
     assert safe_name("../../etc/pass\nwd.txt") == "passwd.txt"
     assert safe_name("C:\\x\\y.png") == "y.png"
     assert len(safe_name("a" * 500 + ".txt")) == 120
+
+
+def real_mp4(seconds=2, color=(200, 30, 30)):
+    out = io.BytesIO()
+    with av.open(out, "w", format="mp4") as c:
+        stream = c.add_stream("libx264", rate=5)
+        stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+        for _ in range(seconds * 5):
+            for packet in stream.encode(av.VideoFrame.from_image(Image.new("RGB", (64, 48), color))):
+                c.mux(packet)
+        for packet in stream.encode():
+            c.mux(packet)
+    return out.getvalue()
+
+
+def test_real_video_gets_a_preview_frame():
+    f = validate("a.mp4", real_mp4())
+    assert f.preview[:2] == bytes([0xFF, 0xD8])  # JPEG
+    with Image.open(io.BytesIO(f.preview)) as frame:
+        assert frame.size == (64, 48) and frame.getpixel((32, 24))[0] > 150
+
+
+def test_video_without_a_readable_frame_is_still_accepted():
+    assert validate("a.mp4", mp4(5)).preview is None

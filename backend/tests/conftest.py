@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from pypdf import PdfWriter
 
-from app import answer, database, embeddings, main, storage
+from app import database, embeddings, main, rerank, storage
 from app.errors import AppError
 
 
@@ -71,7 +71,7 @@ class World:
     """In-memory stand-in for Gemini, S3, MongoDB and Claude."""
     def __init__(self):
         self.files, self.stored, self.matches, self.fail = [], [], [], set()
-        self.reply, self.asked, self.searched = "An answer.", [], []
+        self.answer, self.relevant, self.asked, self.searched = "An answer.", None, [], []
 
     def maybe_fail(self, name):
         if name in self.fail:
@@ -87,9 +87,10 @@ def world(monkeypatch):
         w.stored.append((ext, mime))
         return f"https://bucket.example/{len(w.stored)}.{ext}"
 
-    def save(file_id, kind, name, url, sha256, vectors, chunks):
+    def save(file_id, kind, name, url, sha256, vectors, chunks, preview_url=None):
         w.maybe_fail("mongo")
-        w.files.append(dict(id=file_id, type=kind, name=name, url=url, sha256=sha256, chunks=len(vectors)))
+        w.files.append(dict(id=file_id, type=kind, name=name, url=url, preview_url=preview_url,
+                            sha256=sha256, chunks=len(vectors)))
 
     def embed(*_):
         w.maybe_fail("gemini")
@@ -97,11 +98,15 @@ def world(monkeypatch):
 
     def search(vector, kind):
         w.searched.append((len(vector), kind))
-        return list(w.matches)
+        return [dict(m) for m in w.matches]
 
-    def write(question, texts):
-        w.asked.append((question, texts))
-        return w.reply
+    def check(query, matches):
+        """Keeps the names in w.relevant (all when None); "claude" in w.fail means unavailable."""
+        w.asked.append((query, [m["name"] for m in matches]))
+        if "claude" in w.fail:
+            return None
+        keep = {i for i, m in enumerate(matches) if w.relevant is None or m["name"] in w.relevant}
+        return keep, (w.answer if "question" in query else "")
 
     monkeypatch.setattr(storage, "upload", store)
     monkeypatch.setattr(embeddings, "embed_query", embed)
@@ -113,7 +118,7 @@ def world(monkeypatch):
     monkeypatch.setattr(database, "list_items", lambda: w.files)
     monkeypatch.setattr(database, "count_files", lambda kind: sum(f["type"] == kind for f in w.files))
     monkeypatch.setattr(database, "find_duplicate", lambda sha: next((f for f in w.files if f["sha256"] == sha), None))
-    monkeypatch.setattr(answer, "write_answer", write)
+    monkeypatch.setattr(rerank, "rerank", check)
     main._hits.clear()
     return w
 

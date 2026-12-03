@@ -29,15 +29,17 @@ The sample photos come from Wikimedia Commons: Cat03, Cat November 2010-1a, Yell
 | Frontend | React (Vite) |
 | Backend | Python, FastAPI |
 | Embeddings | Gemini `gemini-embedding-2`, 768 dimensions |
-| Answers | Claude `claude-haiku-5-5` |
+| Reranking and answers | Claude `claude-haiku-5-5` |
 | Vectors | MongoDB Atlas vector index, 768, cosine |
 | Files | AWS S3, public, deleted after 7 days |
 
-**Upload:** check the file → embed it → store it in S3 → save the vectors in MongoDB. Embedding comes first, so a Gemini failure leaves nothing behind. Text and PDFs are split into 500-word chunks with a 50-word overlap. Images, audio and video are embedded directly.
+**Upload:** check the file → embed it → store it in S3 → save the vectors in MongoDB. Embedding comes first, so a Gemini failure leaves nothing behind. Text and PDFs are split into 500-word chunks with a 50-word overlap. Images, audio and video are embedded directly. For videos, one middle frame is also saved, so Claude can check them and the player has a poster.
 
-**Chat by text:** embed the question → search each type separately → apply the cutoff → Claude answers from the retrieved text only. If Claude judges the text irrelevant, it is hidden. Off-topic requests get "I could not find anything related".
+**Chat by text:** embed the question → search each type separately with a wide score cutoff → **Claude reranks**: it reads each text excerpt and looks at each picture and video frame, and keeps only the relevant ones → in the same call it writes the answer from the relevant text only. When only pictures or media match, the reply just counts them. Off-topic requests get "I could not find anything related".
 
-**Chat by file:** embed the attached file → return similar items. The attached file is not stored.
+**Chat by file:** embed the attached file → search → Claude compares the attached picture, video frame or text with each candidate. The attached file is not stored.
+
+**Where Claude cannot judge:** Claude cannot listen to audio, so audio results, and searches with an attached audio file, use the stricter measured cutoff. If Claude is unavailable, everything falls back to the strict cutoff and the reply says so (`"checked": false`).
 
 ## Limits
 
@@ -56,6 +58,8 @@ Both sides read the same file, `shared/limits.json`, so they cannot disagree. Th
 ## Score cutoff
 
 Cutoffs are in `backend/app/cutoffs.json`. They were measured, not guessed: unrelated items still score about 0.45 to 0.60 with this model, and each pairing of types has its own range (image to image matches are above 0.76, image to speech matches about 0.36). Typed questions also drop items far below the best match.
+
+There are two levels. `candidate` is a wider net, because Claude checks those items. `strict` is used for audio and when Claude is unavailable. With the reranker, "kittens" now also finds a cat photo scoring 0.58, and "puppy" finds a dog scoring 0.60, while "hello" (12 candidates) and "show me elephants" still return nothing.
 
 To measure with your own files: `python -m scripts.calibrate <folder> "cats" "refund policy"` from `backend`.
 
@@ -94,10 +98,10 @@ One Docker service runs both the API and the React app, so the frontend cannot p
 | `GET /api/limits` | | the limits |
 | `GET /api/items` | | `{items: [{id, type, name, url, chunks, expires_at}]}` |
 | `POST /api/upload` | form field `file` | `{id, type, name, url, chunks}` |
-| `POST /api/chat` | `{"message": "show me cats"}` | `{answer, matches}` |
-| `POST /api/chat/file` | form field `file` | `{answer, matches}` |
+| `POST /api/chat` | `{"message": "show me cats"}` | `{answer, matches, checked}` |
+| `POST /api/chat/file` | form field `file` | `{answer, matches, checked}` |
 
-A match is `{file_id, type, name, url, chunk, text, score}`. Errors are `{"error": "a readable message"}`.
+A match is `{file_id, type, name, url, preview_url, chunk, text, score}`. `checked` says whether Claude reranked the results. Errors are `{"error": "a readable message"}`.
 
 ## Tests
 
@@ -110,6 +114,7 @@ No test uses a key or the network. They cover:
 
 - every type at its size, duration and page limit, plus renamed, damaged, empty and encrypted files
 - chunk size and overlap, the 20-file limit, duplicates
+- the reranker: what Claude is shown, made-up ids, refusals and API errors, audio never sent to it, and the fallback
 - Gemini, S3, MongoDB and Claude failures, and that errors never show key details
 - the cutoff, off-topic questions, chat by file
 - the sidebar, players, upload errors and the waking-up message
@@ -126,12 +131,18 @@ No test uses a key or the network. They cover:
 | 70-second audio, 6 MB image, 1 MB + 1 byte text | rejected with a message |
 | Same file twice | "already uploaded" |
 | Page refresh | the sidebar still lists the files |
+| With the reranker: "kittens", "puppy" | more cat and dog photos found than with the cutoff alone |
+| With the reranker: "hello", "tell me a joke", "show me elephants" | nothing, although up to 12 weak candidates were found |
+| Attach a pizza photo (no food indexed) | nothing |
 
 ## Limitations
 
 - The cutoffs come from a small sample (8 photos, 2 speech clips, 2 videos, 3 texts). Very different content may need new values.
 - A new file can take a few seconds to become searchable, while Atlas updates its index.
 - Scanned PDFs without text are rejected. Gemini ignores the sound track of videos.
+- Reranking adds one Claude call, so a chat reply takes about 2 to 7 seconds.
+- Claude judges relevance, so results can vary slightly between runs. For example, an attached cat video did not return the cat text file, which the strict cutoff alone would have kept.
+- Audio is never reranked, because Claude cannot listen to it.
 - Each chat message is answered on its own; the chat does not remember earlier questions.
 - The free Gemini plan allows 1,000 embedding requests a day. The app says so when the quota is used up.
 - The rate limit (60 requests a minute per visitor) and the 20-file limit assume one server process.

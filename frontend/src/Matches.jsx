@@ -18,7 +18,7 @@ export default function Matches({ matches }) {
         <div key={m.file_id}><p>{name(m)} {score(m)}</p><audio controls preload="metadata" src={m.url} aria-label={m.name} /></div>
       ))}
       {of('video').map((m) => (
-        <div key={m.file_id}><p>{name(m)} {score(m)}</p><video controls preload="metadata" src={m.url} aria-label={m.name} /></div>
+        <div key={m.file_id}><p>{name(m)} {score(m)}</p><video controls preload="metadata" src={m.url} poster={m.preview_url || undefined} aria-label={m.name} /></div>
       ))}
       {of('text', 'pdf').map((m) => (
         <details key={`${m.file_id}-${m.chunk}`}>

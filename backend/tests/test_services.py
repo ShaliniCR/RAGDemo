@@ -90,28 +90,43 @@ class Rows:
         return [{"type": kind, "name": kind, "score": (1 + self.cosine[kind]) / 2}]
 
 
-def test_cutoff_is_applied_per_type(monkeypatch):
-    col = Rows(dict(text=.64, image=.61, audio=.57, video=.60))
+def test_cutoffs_are_applied_per_type(monkeypatch):
+    col = Rows(dict(text=.60, image=.61, audio=.57, video=.50))
     monkeypatch.setattr(database, "collection", lambda: col)
     found = database.search([0.1] * 768, "question")
-    assert [(m["type"], m["score"]) for m in found] == [("image", .61), ("audio", .57)]
+    assert [(m["type"], m["score"], m["strict"]) for m in found] == [
+        ("text", .6, False), ("image", .61, True), ("audio", .57, True)]  # video is below both floors
     assert all("expires_at" in f for f in col.filters)  # expired files never match
 
 
-def test_weak_matches_next_to_a_strong_one_are_dropped():
+def test_strict_needs_to_be_close_to_the_best_for_questions():
     rows = [{"score": s} for s in (.80, .70, .62)]
-    assert [r["score"] for r in database.apply_cutoff(rows, "question", "image")] == [.80, .70]
-    assert database.apply_cutoff([], "image", "image") == []
+    marked = database.apply_cutoff(rows, "question", "image")
+    assert [r["strict"] for r in marked] == [True, True, False]
 
 
 def test_identical_copy_does_not_hide_similar_pictures():
     rows = [{"score": s} for s in (1.0, .82, .70)]
-    assert [r["score"] for r in database.apply_cutoff(rows, "image", "image")] == [1.0, .82]
+    assert [r["strict"] for r in database.apply_cutoff(rows, "image", "image")] == [True, True, False]
+
+
+@pytest.mark.parametrize("row", ["question", "document", "visual", "audio"])
+def test_candidate_floor_is_never_above_strict(row):
+    for group in database.SEARCH_GROUPS:
+        assert database.CUTOFFS["candidate"][row][group] <= database.CUTOFFS["strict"][row][group]
+
+
+def test_audio_candidates_are_strict_only():
+    """Claude cannot listen, so audio must not get the wider net."""
+    for row in database.CUTOFFS["strict"]:
+        assert database.CUTOFFS["candidate"][row]["audio"] == database.CUTOFFS["strict"][row]["audio"]
+    assert database.CUTOFFS["candidate"]["audio"] == database.CUTOFFS["strict"]["audio"]
 
 
 @pytest.mark.parametrize("kind", ["question", "text", "pdf", "image", "audio", "video"])
 def test_every_query_type_has_cutoffs(kind):
-    assert set(database.CUTOFFS[database.QUERY_ROW[kind]]) == set(database.SEARCH_GROUPS)
+    for level in ("strict", "candidate"):
+        assert set(database.CUTOFFS[level][database.QUERY_ROW[kind]]) == set(database.SEARCH_GROUPS)
 
 
 @pytest.mark.parametrize("raw,clean", [

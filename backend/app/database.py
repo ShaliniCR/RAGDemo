@@ -81,10 +81,10 @@ def find_duplicate(sha256: str) -> dict | None:
 
 @guard
 def save(file_id: str, kind: str, name: str, url: str, sha256: str,
-         vectors: list[list[float]], chunks: list[str]) -> None:
+         vectors: list[list[float]], chunks: list[str], preview_url: str | None = None) -> None:
     created = _now()
     docs = [{
-        "file_id": file_id, "type": kind, "name": name, "url": url, "sha256": sha256,
+        "file_id": file_id, "type": kind, "name": name, "url": url, "preview_url": preview_url, "sha256": sha256,
         "chunk": i, "text": chunks[i] if chunks else None, "embedding": vector,
         "created_at": created, "expires_at": created + timedelta(days=RETENTION_DAYS),
     } for i, vector in enumerate(vectors)]
@@ -100,10 +100,10 @@ def list_items() -> list[dict]:
     return list(collection().aggregate([
         {"$match": {"expires_at": {"$gt": _now()}}},
         {"$group": {"_id": "$file_id", "type": {"$first": "$type"}, "name": {"$first": "$name"},
-                    "url": {"$first": "$url"}, "chunks": {"$sum": 1},
+                    "url": {"$first": "$url"}, "preview_url": {"$first": "$preview_url"}, "chunks": {"$sum": 1},
                     "created_at": {"$first": "$created_at"}, "expires_at": {"$first": "$expires_at"}}},
         {"$sort": {"created_at": -1}},
-        {"$project": {"_id": 0, "id": "$_id", "type": 1, "name": 1, "url": 1, "chunks": 1, "expires_at": 1}},
+        {"$project": {"_id": 0, "id": "$_id", "type": 1, "name": 1, "url": 1, "preview_url": 1, "chunks": 1, "expires_at": 1}},
     ]))
 
 
@@ -112,13 +112,18 @@ QUERY_ROW = {"question": "question", "text": "document", "pdf": "document",
 
 
 def apply_cutoff(rows: list[dict], query_kind: str, group: str) -> list[dict]:
-    """Keeps rows above the measured cutoff. For typed questions they must also be close to
-    the best one. Not for files: an identical copy (score 1.0) would hide similar items."""
-    floor = CUTOFFS[QUERY_ROW[query_kind]][group]
+    """Keeps rows above the candidate floor, and marks those that also pass the strict one.
+    For typed questions, strict also means close to the best match. Not for files: an
+    identical copy (score 1.0) would hide similar items."""
+    row = QUERY_ROW[query_kind]
+    strict = CUTOFFS["strict"][row][group]
     if query_kind == "question":
         best = max((r["score"] for r in rows), default=0)
-        floor = max(floor, best - CUTOFFS["maxGapToBest"][group])
-    return [r for r in rows if r["score"] >= floor]
+        strict = max(strict, best - CUTOFFS["maxGapToBest"][group])
+    kept = [r for r in rows if r["score"] >= CUTOFFS["candidate"][row][group]]
+    for r in kept:
+        r["strict"] = r["score"] >= strict
+    return kept
 
 
 @guard
@@ -133,8 +138,8 @@ def search(vector: list[float], query_kind: str) -> list[dict]:
                 "exact": True, "limit": PER_GROUP,
                 "filter": {"type": {"$in": kinds}, "expires_at": {"$gt": _now()}},
             }},
-            {"$project": {"_id": 0, "file_id": 1, "type": 1, "name": 1, "url": 1, "chunk": 1, "text": 1,
-                          "score": {"$meta": "vectorSearchScore"}}},
+            {"$project": {"_id": 0, "file_id": 1, "type": 1, "name": 1, "url": 1, "preview_url": 1, "chunk": 1,
+                          "text": 1, "score": {"$meta": "vectorSearchScore"}}},
         ]))
         for row in rows:
             row["score"] = round(2 * row["score"] - 1, 4)  # Atlas returns (1 + cosine) / 2

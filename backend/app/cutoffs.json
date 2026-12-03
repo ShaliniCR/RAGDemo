@@ -1,8 +1,16 @@
 {
-  "_about": "Minimum cosine similarity, by what is searched with (row) and what is found (column). Measured with scripts/calibrate.py.",
-  "question": { "text": 0.665, "image": 0.605, "audio": 0.56, "video": 0.605 },
-  "document": { "text": 0.72, "image": 0.56, "audio": 0.65, "video": 0.56 },
-  "visual": { "text": 0.56, "image": 0.77, "audio": 0.35, "video": 0.74 },
-  "audio": { "text": 0.65, "image": 0.35, "audio": 0.70, "video": 0.36 },
+  "_about": "Cosine similarity floors, by what is searched with (row) and what is found (column). Measured with scripts/calibrate.py. 'candidate' is the wider net that Claude then checks; 'strict' is used where Claude cannot check (audio) or is unavailable.",
+  "strict": {
+    "question": { "text": 0.665, "image": 0.605, "audio": 0.56, "video": 0.605 },
+    "document": { "text": 0.72, "image": 0.56, "audio": 0.65, "video": 0.56 },
+    "visual": { "text": 0.56, "image": 0.77, "audio": 0.35, "video": 0.74 },
+    "audio": { "text": 0.65, "image": 0.35, "audio": 0.70, "video": 0.36 }
+  },
+  "candidate": {
+    "question": { "text": 0.58, "image": 0.55, "audio": 0.56, "video": 0.55 },
+    "document": { "text": 0.62, "image": 0.52, "audio": 0.65, "video": 0.52 },
+    "visual": { "text": 0.50, "image": 0.66, "audio": 0.35, "video": 0.64 },
+    "audio": { "text": 0.65, "image": 0.35, "audio": 0.70, "video": 0.36 }
+  },
   "maxGapToBest": { "text": 0.08, "image": 0.12, "audio": 0.10, "video": 0.12 }
 }

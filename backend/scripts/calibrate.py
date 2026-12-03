@@ -2,7 +2,8 @@
 
     python -m scripts.calibrate <folder of sample files> "cats" "refund policy" "quantum physics"
 
-Prints every score per question; '*' marks what the current cutoffs would show.
+Prints every score per question: '*' passes the strict cutoff, '+' only the candidate one
+(Claude then checks it).
 """
 import sys
 from pathlib import Path
@@ -21,8 +22,8 @@ def report(label, vector, query_kind, items):
         rows = sorted(({"name": n, "score": sum(a * b for a, b in zip(vector, v))}
                        for n, (k, v) in items.items() if group(k) == g and n != label),
                       key=lambda r: -r["score"])[: database.PER_GROUP]
-        kept = [r["name"] for r in database.apply_cutoff(rows, query_kind, g)]
-        print(f"  {g:6}", ", ".join(f"{'*' if r['name'] in kept else ''}{r['name']}={r['score']:.3f}" for r in rows))
+        marks = {r["name"]: "*" if r["strict"] else "+" for r in database.apply_cutoff(rows, query_kind, g)}
+        print(f"  {g:6}", ", ".join(f"{marks.get(r['name'], '')}{r['name']}={r['score']:.3f}" for r in rows))
 
 
 def main(folder, questions):

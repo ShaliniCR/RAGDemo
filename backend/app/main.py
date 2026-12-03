@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import answer, database, embeddings, storage
+from . import database, embeddings, rerank, storage
 from .config import LIMITS, MAX_FILES_PER_TYPE, MAX_UPLOAD_BYTES, ROOT, TYPES, missing_env
 from .errors import AppError
 from .validation import ValidFile, validate
@@ -122,13 +122,36 @@ def upload(file: UploadFile = File(...)):
             raise AppError(f'"{f.name}" is already uploaded.', 409)
         check_room(f.kind)
         url = storage.upload(f.data, f.ext, f.mime)
+        preview_url = storage.upload(f.preview, "jpg", "image/jpeg") if f.preview else None
         file_id = uuid.uuid4().hex
-        database.save(file_id, f.kind, f.name, url, digest, vectors, f.chunks)
-    return {"id": file_id, "type": f.kind, "name": f.name, "url": url, "chunks": len(vectors)}
+        database.save(file_id, f.kind, f.name, url, digest, vectors, f.chunks, preview_url)
+    return {"id": file_id, "type": f.kind, "name": f.name, "url": url, "preview_url": preview_url,
+            "chunks": len(vectors)}
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+
+
+CHECK_DOWN = "The relevance check is unavailable right now, so these are the closest matches."
+
+
+def select(candidates: list[dict], query: dict | None) -> tuple[list[dict], str | None, bool]:
+    """Claude checks what it can see; audio, and everything when Claude is unavailable,
+    uses the strict cutoffs. Returns (matches, answer, checked by Claude)."""
+    visible = [m for m in candidates if query and rerank.can_check(m)]
+    result = rerank.rerank(query, visible) if visible else (set(), "")
+    if result is None:
+        keep, answer, checked = {id(m) for m in candidates if m["strict"]}, None, False
+    else:
+        positions, answer = result
+        keep = {id(visible[i]) for i in positions}
+        keep |= {id(m) for m in candidates if m["strict"] and not (query and rerank.can_check(m))}
+        checked = True
+    kept = [m for m in candidates if id(m) in keep]  # keep the search order
+    for m in kept:
+        m.pop("strict", None)
+    return kept, answer, checked
 
 
 @app.post("/api/chat")
@@ -136,18 +159,25 @@ def chat(body: ChatRequest):
     question = body.message.strip()
     if not question:
         raise AppError("Please type a message.")
-    matches = database.search(embeddings.embed_query(question), "question")
-    texts = [m for m in matches if m["text"]]
-    media = [m for m in matches if not m["text"]]
-    if texts:
-        reply = answer.write_answer(question, texts)
-        if reply == answer.NO_ANSWER:
-            texts, reply = [], None  # Claude judged the text irrelevant, so do not show it
-        elif reply is None:
-            reply = "The answer writer is unavailable right now, but these items match."
-        if reply:
-            return {"answer": reply, "matches": texts + media}
-    return {"answer": found_message(media), "matches": media}
+    candidates = database.search(embeddings.embed_query(question), "question")
+    matches, answer, checked = select(candidates, {"question": question})
+    if not matches:
+        return {"answer": NOTHING, "matches": [], "checked": checked}
+    if not checked:
+        answer = CHECK_DOWN
+    elif not any(m["type"] in ("text", "pdf") for m in matches):
+        answer = None  # the answer must come from retrieved text, not from pictures
+    return {"answer": answer or found_message(matches), "matches": matches, "checked": checked}
+
+
+def file_query(f: ValidFile) -> dict | None:
+    if f.kind == "image":
+        return {"image": (f.embed_data, f.embed_mime)}
+    if f.kind == "video":
+        return {"image": (f.preview, "image/jpeg")} if f.preview else None
+    if f.chunks:
+        return {"text": f.chunks[0]}
+    return None  # audio: Claude cannot listen to it, so the strict cutoffs decide
 
 
 @app.post("/api/chat/file")
@@ -157,8 +187,8 @@ def chat_file(file: UploadFile = File(...)):
     f.chunks = f.chunks[:5]
     vectors = embed_file(f)
     average = [sum(column) / len(vectors) for column in zip(*vectors)]
-    matches = database.search(average, f.kind)
-    return {"answer": found_message(matches), "matches": matches}
+    matches, _, checked = select(database.search(average, f.kind), file_query(f))
+    return {"answer": found_message(matches), "matches": matches, "checked": checked}
 
 
 def found_message(matches: list[dict]) -> str:

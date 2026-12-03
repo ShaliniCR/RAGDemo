@@ -9,4 +9,5 @@ boto3==1.44.18
 pypdf==7.2.0
 mutagen==1.48.1
 pillow==13.0.0
+av==19.0.2
 cryptography==51.0.0

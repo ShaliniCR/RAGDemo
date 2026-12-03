@@ -62,7 +62,7 @@ test('a backend rejection is shown', async () => {
 })
 
 test('chat shows the answer, text source, thumbnail and players', async () => {
-  replies['/api/chat'] = () => json({ answer: 'Cats purr.', matches: [match('text', 'cats.txt', 'Cats purr a lot'), match('image', 'cat.png'), match('audio', 'cat.mp3'), match('video', 'cat.mp4')] })
+  replies['/api/chat'] = () => json({ answer: 'Cats purr.', matches: [match('text', 'cats.txt', 'Cats purr a lot'), match('image', 'cat.png'), match('audio', 'cat.mp3'), { ...match('video', 'cat.mp4'), preview_url: 'https://s3/cat.jpg' }] })
   render(<App />)
   await ask('Show me cats')
   await screen.findByText('Cats purr.')
@@ -70,6 +70,7 @@ test('chat shows the answer, text source, thumbnail and players', async () => {
   screen.getByAltText('cat.png')
   expect(screen.getByLabelText('cat.mp3').tagName).toBe('AUDIO')
   expect(screen.getByLabelText('cat.mp4').tagName).toBe('VIDEO')
+  expect(screen.getByLabelText('cat.mp4').getAttribute('poster')).toBe('https://s3/cat.jpg')
 })
 
 test('attaching a picture returns similar pictures', async () => {

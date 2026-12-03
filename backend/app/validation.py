@@ -3,6 +3,7 @@ import io
 import struct
 from dataclasses import dataclass
 
+import av
 from mutagen.mp3 import MP3
 from mutagen.wave import WAVE
 from PIL import Image
@@ -31,6 +32,7 @@ class ValidFile:
     chunks: list[str]    # text and PDF only
     embed_data: bytes    # what is sent to Gemini (WEBP becomes PNG)
     embed_mime: str
+    preview: bytes | None = None  # one JPEG frame of a video, so Claude can check it
 
 
 def safe_name(filename: str | None) -> str:
@@ -70,7 +72,25 @@ def validate(filename: str | None, data: bytes) -> ValidFile:
         if seconds > limit["maxSeconds"] + 0.5:
             raise AppError(
                 f'"{name}" is {seconds:.0f} seconds long. {limit["label"]} can be up to {limit["maxSeconds"]} seconds.', 413)
-    return ValidFile(name, kind, ext, MIME[ext], data, chunks, embed_data, embed_mime)
+    preview = video_frame(data) if kind == "video" else None
+    return ValidFile(name, kind, ext, MIME[ext], data, chunks, embed_data, embed_mime, preview)
+
+
+def video_frame(data: bytes) -> bytes | None:
+    """A JPEG of the middle frame. Optional: without it the video is still indexed."""
+    try:
+        with av.open(io.BytesIO(data)) as container:
+            stream = container.streams.video[0]
+            if container.duration:
+                container.seek(container.duration // 2)
+            frame = next(container.decode(stream))
+            img = frame.to_image()
+        img.thumbnail((768, 768))
+        out = io.BytesIO()
+        img.convert("RGB").save(out, "JPEG", quality=80)
+        return out.getvalue()
+    except Exception:
+        return None
 
 
 def _signature_ok(ext: str, d: bytes) -> bool:
