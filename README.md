@@ -3,9 +3,24 @@
 Upload text, PDF, images, audio and video, then search them by chatting or by attaching a file.
 
 - **Live app:** _add the deployed URL here_
-- **Screenshots:** _add to `docs/screenshots/` after the first run with your own Atlas cluster_
 
 The free server sleeps when idle. The first request can take up to a minute, and the page says "Waking up the server" meanwhile.
+
+## Screenshots
+
+"Show me cats": Claude's answer, thumbnails, audio and video players.
+
+![Show me cats](docs/screenshots/show-me-cats.jpg)
+
+An attached dog photo finds similar pictures, a 6 MB image is rejected (left), and an unrelated question returns nothing.
+
+![Similar pictures, limit message, unrelated question](docs/screenshots/similar-limit-unrelated.jpg)
+
+The sidebar is still there after a page refresh, because it is loaded from MongoDB.
+
+![Sidebar after refresh](docs/screenshots/sidebar-after-refresh.jpg)
+
+The sample photos come from Wikimedia Commons: Cat03, Cat November 2010-1a, YellowLabradorLooking new, Golde33443, 2015 Mazda MX-5 ND, Tour Eiffel Wikimedia Commons. See each file's page there for its author and licence. The video is made from "Felis catus-cat on snow".
 
 ## How it works
 
@@ -100,7 +115,17 @@ No test uses a key or the network. They cover:
 - the sidebar, players, upload errors and the waking-up message
 - a scan of all committable files and the whole git history for keys
 
-**Tested by hand:** real Gemini, S3 and Claude with 13 sample files, and an in-memory stand-in for MongoDB. "Show me cats" returned only cat items, an attached dog photo returned the other dog, and unrelated questions returned nothing.
+**Tested live** with real Gemini, S3, Claude and MongoDB Atlas, using 14 sample files (6 images, 2 audio, 2 video, 3 text, 1 PDF):
+
+| Check | Result |
+|---|---|
+| One file of each type uploads, opens from its S3 URL and is listed | yes |
+| "Show me cats" | only the cat text, photos, speech and video |
+| Attach a dog photo | the same photo (0.99) and another dog (0.83) |
+| "Who won the 1998 football world cup?", "tell me a joke", "show me elephants" | nothing returned |
+| 70-second audio, 6 MB image, 1 MB + 1 byte text | rejected with a message |
+| Same file twice | "already uploaded" |
+| Page refresh | the sidebar still lists the files |
 
 ## Limitations
 
