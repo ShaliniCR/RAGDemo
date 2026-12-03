@@ -1,0 +1,11 @@
+{
+  "maxFilesPerType": 20,
+  "retentionDays": 7,
+  "types": {
+    "text": { "label": "Text", "extensions": ["txt"], "maxMB": 1 },
+    "pdf": { "label": "PDF", "extensions": ["pdf"], "maxMB": 10, "maxPages": 50 },
+    "image": { "label": "Image", "extensions": ["png", "jpg", "jpeg", "webp"], "maxMB": 5 },
+    "audio": { "label": "Audio", "extensions": ["mp3", "wav"], "maxMB": 10, "maxSeconds": 60 },
+    "video": { "label": "Video", "extensions": ["mp4"], "maxMB": 20, "maxSeconds": 30 }
+  }
+}
